@@ -1,10 +1,63 @@
-export type FunnelRow = {
-  source: string;
-  awarenessStage: string;
-  pageToday: string;
-  pageTarget: string;
+// ─────────────────────────────────────────────────────────────
+// Types for the FOCUS audit app
+// ─────────────────────────────────────────────────────────────
+
+export type AdReference = {
+  url: string;
+  note: string; // optional manual description / fallback
 };
 
+export type AuditInputs = {
+  brandName: string;
+  brandUrl: string;
+  heroProduct: string;
+  heroPrice: string;
+  category: string;
+  markets: string;
+  stage: string;
+  monthlySpend: string;
+  blendedRoas: string;
+  aov: string;
+  grossMarginPct: string;
+  variableCostsPct: string;
+  currentNcpa: string;
+  ltv60d: string;
+  ltv6mo: string;
+  ltv12mo: string;
+  repeatRate: string;
+  scaleTarget: string;
+  currentOffer: string;
+  competitors: string;
+  ads: AdReference[];
+  notes: string;
+};
+
+export const EMPTY_INPUTS: AuditInputs = {
+  brandName: "",
+  brandUrl: "",
+  heroProduct: "",
+  heroPrice: "",
+  category: "",
+  markets: "",
+  stage: "",
+  monthlySpend: "",
+  blendedRoas: "",
+  aov: "",
+  grossMarginPct: "",
+  variableCostsPct: "",
+  currentNcpa: "",
+  ltv60d: "",
+  ltv6mo: "",
+  ltv12mo: "",
+  repeatRate: "",
+  scaleTarget: "",
+  currentOffer: "",
+  competitors: "",
+  ads: [{ url: "", note: "" }],
+  notes: "",
+};
+
+// Structured analysis output from Claude
 export type CreativeConcept = {
   awarenessStage: string;
   avatar: string;
@@ -24,122 +77,101 @@ export type WeekOneAction = {
   due: string;
 };
 
-export type FocusData = {
-  brand: {
-    name: string;
-    url: string;
-    category: string;
-    heroSku: string;
-    markets: string;
-    stage: string;
-    monthlySpend: string;
-    blendedRoas: string;
-    currentNcpa: string;
-    scaleTarget: string;
-  };
+export type AuditAnalysis = {
+  // Headline call
+  posture: string;
+  ncpaCeiling: string;
+  profitabilityStance: string;
+  spendTrajectory: string;
+
+  // F — Funnel
   funnel: {
-    rows: FunnelRow[];
-    call1: string;
-    call2: string;
-    call3: string;
+    diagnosis: string;
+    calls: string[];      // 3 page-per-source decisions
+    cuts: string[];       // pages / ad sets to kill
   };
+
+  // O — Offer
   offer: {
+    diagnosis: string;
     primary: string;
     test: string;
     kill: string;
+    cmImpact: string;
+  };
+
+  // C — Creative
+  creative: {
+    diagnosis: string;
+    concentrationSignal: string;
+    concepts: CreativeConcept[];
+    fatigueSignals: string;
+  };
+
+  // U — Unit Economics
+  unitEconomics: {
+    contributionMargin: string;
+    ncpaMaths: string;
     notes: string;
   };
-  creative: {
-    concept1: CreativeConcept;
-    concept2: CreativeConcept;
-    concept3: CreativeConcept;
-    spendConcentration: string;
-  };
-  economics: {
-    aov: string;
-    grossMarginPct: string;
-    variableCostsPct: string;
-    contributionMargin: string;
-    ltv60d: string;
-    ltv6mo: string;
-    ltv12mo: string;
-    ncpaCeiling: string;
-    profitabilityStance: string;
-    maths: string;
-  };
+
+  // S — Scale
   scale: {
-    posture: string;
-    spendTrajectory: string;
     days30: PhaseRow;
     days60: PhaseRow;
     days90: PhaseRow;
   };
+
   weekOne: WeekOneAction[];
-  meta: {
-    strategist: string;
-    date: string;
-  };
+
+  // Data hygiene
+  assumptions: string[];        // anything tagged [ASSUMED]
+  requiresBrandData: string[];  // anything tagged [REQUIRES BRAND DATA]
+
+  // Why us — the wedge the agency is best positioned to fix
+  whyUs: string;
 };
 
-export const EMPTY_DATA: FocusData = {
-  brand: {
-    name: "",
-    url: "",
-    category: "",
-    heroSku: "",
-    markets: "",
-    stage: "",
-    monthlySpend: "",
-    blendedRoas: "",
-    currentNcpa: "",
-    scaleTarget: "",
-  },
-  funnel: {
-    rows: [
-      { source: "Cold Meta — broad", awarenessStage: "", pageToday: "", pageTarget: "" },
-      { source: "Cold Meta — interest/lookalike", awarenessStage: "", pageToday: "", pageTarget: "" },
-      { source: "Meta retargeting", awarenessStage: "", pageToday: "", pageTarget: "" },
-      { source: "Brand search", awarenessStage: "", pageToday: "", pageTarget: "" },
-      { source: "Non-brand search", awarenessStage: "", pageToday: "", pageTarget: "" },
-      { source: "Email / SMS", awarenessStage: "", pageToday: "", pageTarget: "" },
-      { source: "Organic / influencer", awarenessStage: "", pageToday: "", pageTarget: "" },
-    ],
-    call1: "",
-    call2: "",
-    call3: "",
-  },
-  offer: { primary: "", test: "", kill: "", notes: "" },
+export const EMPTY_ANALYSIS: AuditAnalysis = {
+  posture: "",
+  ncpaCeiling: "",
+  profitabilityStance: "",
+  spendTrajectory: "",
+  funnel: { diagnosis: "", calls: ["", "", ""], cuts: [] },
+  offer: { diagnosis: "", primary: "", test: "", kill: "", cmImpact: "" },
   creative: {
-    concept1: { awarenessStage: "", avatar: "", hookArchetype: "", replaces: "" },
-    concept2: { awarenessStage: "", avatar: "", hookArchetype: "", replaces: "" },
-    concept3: { awarenessStage: "", avatar: "", hookArchetype: "", replaces: "" },
-    spendConcentration: "",
+    diagnosis: "",
+    concentrationSignal: "",
+    concepts: [
+      { awarenessStage: "", avatar: "", hookArchetype: "", replaces: "" },
+      { awarenessStage: "", avatar: "", hookArchetype: "", replaces: "" },
+      { awarenessStage: "", avatar: "", hookArchetype: "", replaces: "" },
+    ],
+    fatigueSignals: "",
   },
-  economics: {
-    aov: "",
-    grossMarginPct: "",
-    variableCostsPct: "",
-    contributionMargin: "",
-    ltv60d: "",
-    ltv6mo: "",
-    ltv12mo: "",
-    ncpaCeiling: "",
-    profitabilityStance: "60-day payback",
-    maths: "",
-  },
+  unitEconomics: { contributionMargin: "", ncpaMaths: "", notes: "" },
   scale: {
-    posture: "",
-    spendTrajectory: "",
     days30: { ship: "", cut: "", spendNcpa: "" },
     days60: { ship: "", cut: "", spendNcpa: "" },
     days90: { ship: "", cut: "", spendNcpa: "" },
   },
-  weekOne: [
-    { text: "", owner: "", due: "" },
-    { text: "", owner: "", due: "" },
-    { text: "", owner: "", due: "" },
-    { text: "", owner: "", due: "" },
-    { text: "", owner: "", due: "" },
-  ],
-  meta: { strategist: "", date: "" },
+  weekOne: [],
+  assumptions: [],
+  requiresBrandData: [],
+  whyUs: "",
+};
+
+export type AuditStatus = "draft" | "final";
+
+export type Audit = {
+  id: string;
+  status: AuditStatus;
+  brand_name: string;
+  brand_url: string | null;
+  hero_product: string | null;
+  inputs: AuditInputs;
+  analysis: AuditAnalysis;
+  shared_at: string | null;
+  created_at: string;
+  updated_at: string;
 };

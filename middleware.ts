@@ -1,12 +1,24 @@
 import { NextRequest, NextResponse } from "next/server";
 
-const PUBLIC_PATHS = ["/login", "/api/auth"];
 const COOKIE_NAME = "focus_auth";
+
+// Paths reachable without the strategist password.
+// /audit/[id]  → the prospect-facing audit (public share link)
+// /login + /api/auth → the gate itself
+function isPublic(pathname: string): boolean {
+  if (pathname === "/login" || pathname.startsWith("/login/")) return true;
+  if (pathname.startsWith("/api/auth")) return true;
+  // /audit/<id>  but NOT /audit/<id>/draft
+  if (pathname.startsWith("/audit/")) {
+    const rest = pathname.replace(/^\/audit\//, "");
+    if (!rest.includes("/draft")) return true;
+  }
+  return false;
+}
 
 export function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
 
-  // Allow Next.js internals and static assets
   if (
     pathname.startsWith("/_next") ||
     pathname.startsWith("/favicon") ||
@@ -15,10 +27,7 @@ export function middleware(req: NextRequest) {
     return NextResponse.next();
   }
 
-  // Allow login page and auth API
-  if (PUBLIC_PATHS.some((p) => pathname.startsWith(p))) {
-    return NextResponse.next();
-  }
+  if (isPublic(pathname)) return NextResponse.next();
 
   const authed = req.cookies.get(COOKIE_NAME)?.value === "ok";
   if (!authed) {

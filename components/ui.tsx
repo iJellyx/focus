@@ -22,7 +22,7 @@ export function Pillar({
           </span>
           <h2 className="text-3xl font-bold text-forest font-serif">{title}</h2>
         </div>
-        <p className="mt-3 pl-1 border-l-4 border-green pl-4 italic text-ink/80 text-sm">
+        <p className="mt-3 border-l-4 border-green pl-4 italic text-ink/80 text-sm">
           {principle}
         </p>
       </header>
@@ -69,27 +69,6 @@ export function Area({
   );
 }
 
-export function YourCall({
-  prompt,
-  example,
-  children,
-}: {
-  prompt: string;
-  example: string;
-  children: ReactNode;
-}) {
-  return (
-    <div className="mt-2 rounded-md bg-sage/60 border border-green-100 p-4 space-y-3">
-      <p className="text-sm">
-        <span className="font-bold text-green">Your call — </span>
-        <span className="text-ink">{prompt}</span>
-      </p>
-      {children}
-      <p className="text-xs italic text-grey">Example: {example}</p>
-    </div>
-  );
-}
-
 export function SubGrid({
   cols = 2,
   children,
@@ -104,4 +83,26 @@ export function SubGrid({
     4: "grid-cols-1 md:grid-cols-2 lg:grid-cols-4",
   };
   return <div className={`grid ${map[cols]} gap-4`}>{children}</div>;
+}
+
+export function Card({
+  children,
+  title,
+  subtitle,
+}: {
+  children: ReactNode;
+  title?: string;
+  subtitle?: string;
+}) {
+  return (
+    <section className="bg-white border border-rule rounded-lg p-6">
+      {title && (
+        <h2 className="text-2xl font-bold text-forest font-serif mb-1">
+          {title}
+        </h2>
+      )}
+      {subtitle && <p className="text-sm text-grey mb-5">{subtitle}</p>}
+      {children}
+    </section>
+  );
 }

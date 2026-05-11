@@ -1,162 +1,130 @@
-"use client";
+import Link from "next/link";
+import { getSupabase, TABLE } from "@/lib/supabase";
 
-import { useEffect, useState } from "react";
-import Form from "@/components/Form";
-import Plan from "@/components/Plan";
-import { EMPTY_DATA, FocusData } from "@/lib/types";
+export const dynamic = "force-dynamic";
 
-const STORAGE_KEY = "focus_data_v1";
+type AuditRow = {
+  id: string;
+  status: "draft" | "final";
+  brand_name: string;
+  brand_url: string | null;
+  shared_at: string | null;
+  created_at: string;
+  updated_at: string;
+};
 
-export default function Home() {
-  const [data, setData] = useState<FocusData>(EMPTY_DATA);
-  const [view, setView] = useState<"form" | "plan">("form");
-  const [hydrated, setHydrated] = useState(false);
+function timeAgo(iso: string): string {
+  const diff = Date.now() - new Date(iso).getTime();
+  const m = Math.floor(diff / 60000);
+  if (m < 60) return `${m}m ago`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h}h ago`;
+  const d = Math.floor(h / 24);
+  return `${d}d ago`;
+}
 
-  // Load from localStorage on mount
-  useEffect(() => {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        setData({ ...EMPTY_DATA, ...parsed });
-      }
-    } catch {
-      /* ignore */
-    }
-    setHydrated(true);
-  }, []);
-
-  // Persist to localStorage whenever data changes (after hydration)
-  useEffect(() => {
-    if (!hydrated) return;
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
-    } catch {
-      /* ignore */
-    }
-  }, [data, hydrated]);
-
-  function reset() {
-    if (
-      !confirm(
-        "Clear all FOCUS data and start fresh? This can't be undone."
-      )
-    )
-      return;
-    setData(EMPTY_DATA);
-    try {
-      localStorage.removeItem(STORAGE_KEY);
-    } catch {
-      /* ignore */
-    }
-  }
-
-  async function logout() {
-    await fetch("/api/auth", { method: "DELETE" });
-    window.location.href = "/login";
-  }
-
-  if (!hydrated) {
-    return (
-      <main className="min-h-screen flex items-center justify-center">
-        <p className="text-grey text-sm">Loading…</p>
-      </main>
-    );
-  }
+export default async function Dashboard() {
+  const sb = getSupabase();
+  const { data } = await sb
+    .from(TABLE)
+    .select("id, status, brand_name, brand_url, shared_at, created_at, updated_at")
+    .order("updated_at", { ascending: false })
+    .limit(50);
+  const audits = (data || []) as AuditRow[];
 
   return (
     <main className="min-h-screen">
-      {/* Top bar */}
-      <header className="no-print sticky top-0 z-10 bg-white/95 backdrop-blur border-b border-rule">
+      <header className="sticky top-0 z-10 bg-white/95 backdrop-blur border-b border-rule">
         <div className="max-w-6xl mx-auto px-6 py-3 flex items-center gap-4">
-          <div className="flex items-center gap-3">
-            <span className="text-xs font-bold tracking-[0.2em] text-green">
-              SOCIAL ENVIRO
-            </span>
-            <span className="text-grey text-sm">·</span>
-            <span className="text-sm text-forest font-semibold">
-              The FOCUS Framework
-            </span>
-          </div>
+          <span className="text-xs font-bold tracking-[0.2em] text-green">
+            SOCIAL ENVIRO
+          </span>
+          <span className="text-grey text-sm">·</span>
+          <span className="text-sm text-forest font-semibold">FOCUS Audits</span>
           <div className="flex-1" />
-          <div className="flex items-center gap-1 text-sm">
-            <button
-              onClick={() => setView("form")}
-              className={`px-3 py-1.5 rounded-md font-medium transition ${
-                view === "form"
-                  ? "bg-forest text-white"
-                  : "text-forest hover:bg-sage"
-              }`}
-            >
-              Edit
-            </button>
-            <button
-              onClick={() => {
-                setView("plan");
-                window.scrollTo({ top: 0, behavior: "smooth" });
-              }}
-              className={`px-3 py-1.5 rounded-md font-medium transition ${
-                view === "plan"
-                  ? "bg-forest text-white"
-                  : "text-forest hover:bg-sage"
-              }`}
-            >
-              Action plan
-            </button>
-            {view === "plan" && (
-              <button
-                onClick={() => window.print()}
-                className="ml-2 px-3 py-1.5 rounded-md bg-green text-white font-medium hover:bg-forest transition"
-              >
-                Download PDF
-              </button>
-            )}
-            <button
-              onClick={reset}
-              className="ml-2 text-xs text-grey hover:text-red-600"
-              title="Clear all fields"
-            >
-              Reset
-            </button>
-            <button
-              onClick={logout}
-              className="ml-2 text-xs text-grey hover:text-forest"
-              title="Sign out"
-            >
-              Logout
-            </button>
-          </div>
+          <Link
+            href="/new"
+            className="px-4 py-1.5 text-sm font-semibold rounded-md bg-forest text-white hover:bg-green"
+          >
+            + New audit
+          </Link>
         </div>
       </header>
 
       <div className="max-w-6xl mx-auto px-6 py-8">
-        {view === "form" ? (
-          <>
-            <div className="no-print mb-6">
-              <h1 className="text-3xl font-bold text-forest font-serif mb-1">
-                Build the action plan
-              </h1>
-              <p className="text-sm text-grey">
-                Fill in each pillar. Hit{" "}
-                <span className="font-semibold text-forest">Action plan</span>{" "}
-                when you're ready to render the synthesised one-pager.
-              </p>
-            </div>
-            <Form data={data} setData={setData} />
-            <div className="no-print sticky bottom-4 z-10 mt-10 flex justify-end">
-              <button
-                onClick={() => {
-                  setView("plan");
-                  window.scrollTo({ top: 0, behavior: "smooth" });
-                }}
-                className="bg-forest text-white font-semibold px-6 py-3 rounded-lg shadow-md hover:bg-green transition"
-              >
-                Generate action plan →
-              </button>
-            </div>
-          </>
+        <div className="mb-8">
+          <h1 className="text-4xl font-bold text-forest font-serif mb-1">
+            Prospect audits
+          </h1>
+          <p className="text-grey">
+            AI-generated new-customer-acquisition audits using the FOCUS
+            framework — Funnel · Offer · Creative · Unit Economics · Scale.
+          </p>
+        </div>
+
+        {audits.length === 0 ? (
+          <div className="bg-white border border-rule rounded-lg p-12 text-center">
+            <p className="text-grey mb-4">No audits yet.</p>
+            <Link
+              href="/new"
+              className="inline-block bg-forest text-white font-semibold px-6 py-3 rounded-lg hover:bg-green"
+            >
+              Build the first audit →
+            </Link>
+          </div>
         ) : (
-          <Plan data={data} />
+          <div className="bg-white border border-rule rounded-lg overflow-hidden">
+            <table className="w-full text-sm">
+              <thead className="bg-sage/60 text-forest">
+                <tr>
+                  <th className="text-left px-4 py-3 font-semibold">Brand</th>
+                  <th className="text-left px-4 py-3 font-semibold">Status</th>
+                  <th className="text-left px-4 py-3 font-semibold">Updated</th>
+                  <th className="text-left px-4 py-3 font-semibold">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {audits.map((a) => (
+                  <tr key={a.id} className="border-t border-rule hover:bg-sage/30">
+                    <td className="px-4 py-3">
+                      <div className="font-semibold text-forest">{a.brand_name}</div>
+                      {a.brand_url && (
+                        <div className="text-xs text-grey">{a.brand_url}</div>
+                      )}
+                    </td>
+                    <td className="px-4 py-3">
+                      {a.status === "final" ? (
+                        <span className="inline-block px-2 py-0.5 text-xs font-semibold rounded bg-green text-white">
+                          SHARED
+                        </span>
+                      ) : (
+                        <span className="inline-block px-2 py-0.5 text-xs font-semibold rounded bg-sage text-forest border border-rule">
+                          DRAFT
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 text-grey">{timeAgo(a.updated_at)}</td>
+                    <td className="px-4 py-3 space-x-3">
+                      <Link
+                        href={`/audit/${a.id}/draft`}
+                        className="text-forest hover:underline font-medium"
+                      >
+                        Edit
+                      </Link>
+                      {a.status === "final" && (
+                        <Link
+                          href={`/audit/${a.id}`}
+                          className="text-green hover:underline font-medium"
+                        >
+                          View public
+                        </Link>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
     </main>
