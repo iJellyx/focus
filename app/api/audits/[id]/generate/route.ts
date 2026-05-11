@@ -8,11 +8,35 @@ import { AuditInputs, AuditAnalysis, EMPTY_ANALYSIS } from "@/lib/types";
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
+// Persist a structured error row to Supabase so failures are inspectable
+// from outside the Vercel runtime logs.
+async function logError(
+  auditId: string,
+  stage: string,
+  e: unknown,
+  detail?: Record<string, unknown>
+) {
+  const message = e instanceof Error ? e.message : String(e);
+  console.error(`[generate ${stage}] ${message}`, e instanceof Error ? e.stack : "");
+  try {
+    const sb = getSupabase();
+    await sb.from("focus_audit_errors").insert({
+      audit_id: auditId,
+      stage,
+      message,
+      detail: {
+        ...(detail || {}),
+        stack: e instanceof Error ? e.stack : undefined,
+        name: e instanceof Error ? e.name : undefined,
+      },
+    });
+  } catch {
+    /* don't let logging failure shadow the real error */
+  }
+}
+
 function extractJson(text: string): AuditAnalysis | null {
-  const cleaned = text
-    .replace(/^```(?:json)?/i, "")
-    .replace(/```$/, "")
-    .trim();
+  const cleaned = text.replace(/^```(?:json)?/i, "").replace(/```$/, "").trim();
   const start = cleaned.indexOf("{");
   if (start === -1) return null;
   let depth = 0;
@@ -33,35 +57,44 @@ function extractJson(text: string): AuditAnalysis | null {
   return null;
 }
 
-function errorResponse(stage: string, e: unknown, status = 500) {
-  const msg = e instanceof Error ? e.message : String(e);
-  // Surface in Vercel function logs
-  console.error(`[generate ${stage}]`, msg, e instanceof Error ? e.stack : "");
-  return NextResponse.json({ error: `${stage}: ${msg}`, stage }, { status });
-}
-
 export async function POST(
   _req: NextRequest,
   { params }: { params: { id: string } }
 ) {
-  // 1. Load audit
+  const auditId = params.id;
+
+  // 1. Load audit inputs
   let inputs: AuditInputs;
   try {
     const sb = getSupabase();
     const { data, error } = await sb
       .from(TABLE)
       .select("inputs")
-      .eq("id", params.id)
+      .eq("id", auditId)
       .maybeSingle();
-    if (error) return errorResponse("supabase_select", error, 500);
-    if (!data) return NextResponse.json({ error: "Audit not found", stage: "lookup" }, { status: 404 });
+    if (error) {
+      await logError(auditId, "supabase_select", error);
+      return NextResponse.json(
+        { error: error.message, stage: "supabase_select" },
+        { status: 500 }
+      );
+    }
+    if (!data) {
+      return NextResponse.json(
+        { error: "Audit not found", stage: "lookup" },
+        { status: 404 }
+      );
+    }
     inputs = data.inputs as AuditInputs;
   } catch (e) {
-    return errorResponse("supabase_init", e, 500);
+    await logError(auditId, "supabase_init", e);
+    return NextResponse.json(
+      { error: String((e as Error)?.message || e), stage: "supabase_init" },
+      { status: 500 }
+    );
   }
 
-  // 2. Build context (website + ads). Best-effort — wrap so any failure here
-  //    doesn't kill the whole audit.
+  // 2. Build context — best-effort, never throws
   let websiteSnapshot = "";
   let adsSummary = "";
   try {
@@ -72,11 +105,11 @@ export async function POST(
     websiteSnapshot = results[0].status === "fulfilled" ? results[0].value : "";
     adsSummary = results[1].status === "fulfilled" ? results[1].value : "";
   } catch (e) {
-    console.error("[generate scrape]", e);
-    // Continue with empty snapshots — the AI can still produce useful output.
+    await logError(auditId, "scrape", e);
+    // continue with empty snapshots
   }
 
-  // 3. Call Claude
+  // 3. Call Anthropic
   let raw = "";
   try {
     const anthropic = getAnthropic();
@@ -91,10 +124,29 @@ export async function POST(
     const textBlock = message.content.find((b) => b.type === "text");
     raw = textBlock && "text" in textBlock ? textBlock.text : "";
   } catch (e) {
-    return errorResponse("anthropic_call", e, 502);
+    // Anthropic SDK errors usually have status + error.type — capture both
+    const detail: Record<string, unknown> = {
+      model: MODEL,
+      keyPresent: Boolean(process.env.ANTHROPIC_API_KEY),
+      keyPrefix: (process.env.ANTHROPIC_API_KEY || "").slice(0, 14),
+    };
+    const anyE = e as any;
+    if (anyE?.status !== undefined) detail.status = anyE.status;
+    if (anyE?.error) detail.errorPayload = anyE.error;
+    if (anyE?.headers) detail.requestId = anyE.headers["request-id"] || anyE.headers["x-request-id"];
+    await logError(auditId, "anthropic_call", e, detail);
+    return NextResponse.json(
+      {
+        error: String((e as Error)?.message || e),
+        stage: "anthropic_call",
+        detail,
+      },
+      { status: 502 }
+    );
   }
 
   if (!raw) {
+    await logError(auditId, "anthropic_empty", "Empty response", {});
     return NextResponse.json(
       { error: "Claude returned an empty response.", stage: "anthropic_empty" },
       { status: 502 }
@@ -104,9 +156,10 @@ export async function POST(
   // 4. Parse JSON
   const analysis = extractJson(raw);
   if (!analysis) {
+    await logError(auditId, "parse", "Unparseable JSON", { rawPreview: raw.slice(0, 800) });
     return NextResponse.json(
       {
-        error: "Claude returned an unparseable response. Try again.",
+        error: "Claude returned an unparseable response.",
         stage: "parse",
         rawPreview: raw.slice(0, 800),
       },
@@ -114,7 +167,7 @@ export async function POST(
     );
   }
 
-  // 5. Merge defensively against the empty shape
+  // 5. Merge against the empty shape
   const merged: AuditAnalysis = { ...EMPTY_ANALYSIS, ...analysis };
   merged.funnel = { ...EMPTY_ANALYSIS.funnel, ...(analysis.funnel || {}) };
   merged.offer = { ...EMPTY_ANALYSIS.offer, ...(analysis.offer || {}) };
@@ -142,10 +195,20 @@ export async function POST(
     const { error: upErr } = await sb
       .from(TABLE)
       .update({ analysis: merged })
-      .eq("id", params.id);
-    if (upErr) return errorResponse("supabase_update", upErr, 500);
+      .eq("id", auditId);
+    if (upErr) {
+      await logError(auditId, "supabase_update", upErr);
+      return NextResponse.json(
+        { error: upErr.message, stage: "supabase_update" },
+        { status: 500 }
+      );
+    }
   } catch (e) {
-    return errorResponse("supabase_update_throw", e, 500);
+    await logError(auditId, "supabase_update_throw", e);
+    return NextResponse.json(
+      { error: String((e as Error)?.message || e), stage: "supabase_update_throw" },
+      { status: 500 }
+    );
   }
 
   return NextResponse.json({ analysis: merged });
