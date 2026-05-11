@@ -9,12 +9,10 @@ export const runtime = "nodejs";
 export const maxDuration = 60;
 
 function extractJson(text: string): AuditAnalysis | null {
-  // Claude should return raw JSON, but be defensive — strip fences and grab the first {...} block.
   const cleaned = text
     .replace(/^```(?:json)?/i, "")
     .replace(/```$/, "")
     .trim();
-  // Find first { and matching }
   const start = cleaned.indexOf("{");
   if (start === -1) return null;
   let depth = 0;
@@ -35,57 +33,88 @@ function extractJson(text: string): AuditAnalysis | null {
   return null;
 }
 
+function errorResponse(stage: string, e: unknown, status = 500) {
+  const msg = e instanceof Error ? e.message : String(e);
+  // Surface in Vercel function logs
+  console.error(`[generate ${stage}]`, msg, e instanceof Error ? e.stack : "");
+  return NextResponse.json({ error: `${stage}: ${msg}`, stage }, { status });
+}
+
 export async function POST(
   _req: NextRequest,
   { params }: { params: { id: string } }
 ) {
-  const sb = getSupabase();
-  const { data: audit, error } = await sb
-    .from(TABLE)
-    .select("inputs")
-    .eq("id", params.id)
-    .maybeSingle();
+  // 1. Load audit
+  let inputs: AuditInputs;
+  try {
+    const sb = getSupabase();
+    const { data, error } = await sb
+      .from(TABLE)
+      .select("inputs")
+      .eq("id", params.id)
+      .maybeSingle();
+    if (error) return errorResponse("supabase_select", error, 500);
+    if (!data) return NextResponse.json({ error: "Audit not found", stage: "lookup" }, { status: 404 });
+    inputs = data.inputs as AuditInputs;
+  } catch (e) {
+    return errorResponse("supabase_init", e, 500);
+  }
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  if (!audit) return NextResponse.json({ error: "Audit not found" }, { status: 404 });
+  // 2. Build context (website + ads). Best-effort — wrap so any failure here
+  //    doesn't kill the whole audit.
+  let websiteSnapshot = "";
+  let adsSummary = "";
+  try {
+    const results = await Promise.allSettled([
+      fetchWebsiteSnapshot(inputs.brandUrl || ""),
+      fetchAdLibrarySnapshot(inputs.ads || []),
+    ]);
+    websiteSnapshot = results[0].status === "fulfilled" ? results[0].value : "";
+    adsSummary = results[1].status === "fulfilled" ? results[1].value : "";
+  } catch (e) {
+    console.error("[generate scrape]", e);
+    // Continue with empty snapshots — the AI can still produce useful output.
+  }
 
-  const inputs = audit.inputs as AuditInputs;
-
-  // 1. Fetch context in parallel
-  const [websiteSnapshot, adsSummary] = await Promise.all([
-    fetchWebsiteSnapshot(inputs.brandUrl || ""),
-    fetchAdLibrarySnapshot(inputs.ads || []),
-  ]);
-
-  // 2. Call Claude
-  let analysis: AuditAnalysis | null = null;
+  // 3. Call Claude
+  let raw = "";
   try {
     const anthropic = getAnthropic();
     const message = await anthropic.messages.create({
       model: MODEL,
-      max_tokens: 4096,
+      max_tokens: 3072,
       system: SYSTEM_PROMPT,
       messages: [
         { role: "user", content: buildUserPrompt(inputs, websiteSnapshot, adsSummary) },
       ],
     });
     const textBlock = message.content.find((b) => b.type === "text");
-    const raw = textBlock && "text" in textBlock ? textBlock.text : "";
-    analysis = extractJson(raw);
-    if (!analysis) {
-      return NextResponse.json(
-        { error: "Claude returned an unparseable response. Try again.", raw: raw.slice(0, 1000) },
-        { status: 502 }
-      );
-    }
-  } catch (e: any) {
+    raw = textBlock && "text" in textBlock ? textBlock.text : "";
+  } catch (e) {
+    return errorResponse("anthropic_call", e, 502);
+  }
+
+  if (!raw) {
     return NextResponse.json(
-      { error: `AI call failed: ${e?.message || String(e)}` },
+      { error: "Claude returned an empty response.", stage: "anthropic_empty" },
       { status: 502 }
     );
   }
 
-  // 3. Merge defensively so editor never reads `undefined`
+  // 4. Parse JSON
+  const analysis = extractJson(raw);
+  if (!analysis) {
+    return NextResponse.json(
+      {
+        error: "Claude returned an unparseable response. Try again.",
+        stage: "parse",
+        rawPreview: raw.slice(0, 800),
+      },
+      { status: 502 }
+    );
+  }
+
+  // 5. Merge defensively against the empty shape
   const merged: AuditAnalysis = { ...EMPTY_ANALYSIS, ...analysis };
   merged.funnel = { ...EMPTY_ANALYSIS.funnel, ...(analysis.funnel || {}) };
   merged.offer = { ...EMPTY_ANALYSIS.offer, ...(analysis.offer || {}) };
@@ -107,12 +136,17 @@ export async function POST(
     days90: { ...EMPTY_ANALYSIS.scale.days90, ...(analysis.scale?.days90 || {}) },
   };
 
-  // 4. Persist
-  const { error: upErr } = await sb
-    .from(TABLE)
-    .update({ analysis: merged })
-    .eq("id", params.id);
-  if (upErr) return NextResponse.json({ error: upErr.message }, { status: 500 });
+  // 6. Persist
+  try {
+    const sb = getSupabase();
+    const { error: upErr } = await sb
+      .from(TABLE)
+      .update({ analysis: merged })
+      .eq("id", params.id);
+    if (upErr) return errorResponse("supabase_update", upErr, 500);
+  } catch (e) {
+    return errorResponse("supabase_update_throw", e, 500);
+  }
 
   return NextResponse.json({ analysis: merged });
 }

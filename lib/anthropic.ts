@@ -12,5 +12,5 @@ export function getAnthropic(): Anthropic {
   return _client;
 }
 
-// Model: Claude Sonnet 4.6 — strong reasoning + lower cost than Opus for this workload.
-export const MODEL = "claude-sonnet-4-5-20250929";
+// Claude Sonnet 4.6 — current generation, strong reasoning, ~$3/$15 per Mtok.
+export const MODEL = "claude-sonnet-4-6";

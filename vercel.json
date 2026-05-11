@@ -1,0 +1,7 @@
+{
+  "functions": {
+    "app/api/audits/[id]/generate/route.ts": {
+      "maxDuration": 60
+    }
+  }
+}
