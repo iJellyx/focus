@@ -1,0 +1,35 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --ink: #1F2937;
+    --forest: #0F3D2E;
+    --green: #2F855A;
+    --sage: #F0F4F1;
+  }
+}
+
+/* Print styles: hide nav, edit chrome, footer; show only the action-plan artefact */
+@media print {
+  body {
+    background: white !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+  .print-page {
+    background: white !important;
+    padding: 0 !important;
+    box-shadow: none !important;
+    border: none !important;
+    max-width: 100% !important;
+  }
+  .print-break-before {
+    break-before: page;
+  }
+  @page {
+    margin: 0.6in;
+  }
+}
